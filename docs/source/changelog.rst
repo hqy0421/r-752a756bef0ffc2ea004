@@ -2,6 +2,17 @@
 Change Log
 **********
 
+**Pyro 5.18 (unreleased)**
+
+- HTTP gateway now performs reliable backend replacement via verified publication generations:
+  a changed name server uri is only activated after both the lookup and a proxy bind to the new
+  remote object succeed; on failure the gateway keeps serving the previous generation. Requests
+  are pinned to the generation they started on, so in-flight calls never mix object versions.
+- Added ``$status`` resource to the HTTP gateway to inspect the actually enabled object generations.
+- Added ``X-Pyro-Generation`` HTTP response header reporting the generation that served a request.
+- Added configurable ``pyro_app.allowed_http_methods`` to constrain the HTTP methods reaching Pyro objects.
+
+
 **Pyro 5.17**
 
 - Fixed slow ``locate_ns()`` on Windows: skipped reverse DNS lookup of 127.0.1.1 which caused 5+ second delays due to DNS timeout.

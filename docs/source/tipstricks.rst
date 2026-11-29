@@ -449,8 +449,9 @@ Have a look at the page source of the gateway's web page to see how this could b
 Note that you have to comply with the browser's same-origin policy: if you want to allow your own scripts
 to access the gateway, you'll have to make sure they are loaded from the same website.
 
-The http gateway server is *stateless* at the moment. This means every call you do will end be processed by
-a new Pyro proxy in the gateway server. This is not impacting your client code though, because every call that it
+The http gateway server is mostly *stateless* from the client's point of view: every http call is processed by
+a new Pyro proxy in the gateway server (the verified object generations themselves are cached, see
+Reliable backend replacement below). This is not impacting your client code though, because every call that it
 does is also just a stateless http call. It only impacts performance: doing large amounts of calls through
 the http gateway will perform much slower as the same calls processed by a native Pyro proxy (which you can instruct
 to operate in batch mode as well). However because Pyro is quite efficient, a call through
@@ -471,6 +472,8 @@ Special http request headers:
 Special Http response headers:
 
 -  ``X-Pyro-Correlation-Id``: contains the correlation id Guid that was used for this request/response.
+-  ``X-Pyro-Generation``: contains the publication generation number of the object that actually served
+   the request (see Reliable backend replacement below).
 
 
 Http response status codes:
@@ -479,6 +482,42 @@ Http response status codes:
 - 403 Forbidden: you're trying to access an object that is not exposed by configuration
 - 404 Not Found: you're requesting a non existing object
 - 500 Internal server error: something went wrong during request processing, response is serialized exception object (if available)
+
+
+Reliable backend replacement (publication generations)
+------------------------------------------------------
+
+When a name server registration is updated to point at a different remote object, the gateway does not
+blindly start using the new uri. It keeps a *publication registry* of the object generations that it has
+actually verified. For every request it looks up the current uri in the name server:
+
+- if the uri is unchanged, the request reuses the already verified generation;
+- if the uri changed, the gateway first creates a proxy and *binds* it to the new remote object to verify
+  that the candidate address and the actual remote object are both reachable. Only when both the name
+  server lookup and the proxy bind succeed is the new registration activated as the next generation;
+- if the verification fails, or the name server lookup fails while a working generation exists, the
+  gateway keeps serving requests on the previous generation instead of returning errors or mixing versions.
+  The error is only surfaced when no working generation exists at all.
+
+Each request is pinned to the generation it obtained. A request that is already in flight always finishes
+against the object it started on, and a later request never gets redirected to another object halfway
+through. The previous generation is retained until all in-flight requests on it have completed.
+
+The generation that actually handled a call is reported in the ``X-Pyro-Generation`` response header.
+
+You can query the enabled generations via the special ``$status`` resource (only ``GET`` is allowed,
+and it requires the gateway key if one is configured)::
+
+    http://localhost:8080/pyro/$status
+
+It returns a JSON document with, per object name, the active generation (uri, methods, attributes,
+in-flight request count), any retired generations still in use, the total number of generation switches,
+the configured exposed name pattern, and the allowed HTTP methods.
+
+The HTTP methods allowed to reach the Pyro objects can be configured programmatically on the WSGI app
+via ``pyro_app.allowed_http_methods`` (a collection of method names, defaulting to ``GET`` and ``POST``;
+``OPTIONS`` is always handled separately for CORS). Requests using any other method receive a
+``405 Method Not Allowed`` response.
 
 
 Look at the `http example <https://github.com/irmen/Pyro5/tree/master/examples/http>`_ for working code how you could set this up.
